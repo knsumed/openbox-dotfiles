@@ -51,20 +51,29 @@ pub fn add_wallpaper(src: &str) -> Result<String, String> {
     Ok(dest.to_string_lossy().into())
 }
 
-/// Pictures taller than the screen lose their bottom, not the head of their subject.
-fn cropped(path: &str, w: u32, h: u32) -> Option<PathBuf> {
+/// The part of a picture that fills the screen, from the top: a tall one loses its bottom, not a head.
+fn cover(iw: u32, ih: u32, w: u32, h: u32) -> (u32, u32, u32) {
+    let (iw, ih, w, h) = (iw as u64, ih as u64, w.max(1) as u64, h.max(1) as u64);
+    let (cw, ch) = if iw * h > ih * w { (ih * w / h, ih) } else { (iw, iw * h / w) };
+    (((iw - cw) / 2) as u32, cw.max(1) as u32, ch.max(1) as u32)
+}
+
+/// A copy at the exact size of the screen; feh leaves a thin line when it scales by itself.
+fn fitted(path: &str, w: u32, h: u32) -> Option<PathBuf> {
     let (iw, ih) = image::image_dimensions(path).ok()?;
-    let keep = (iw as u64 * h as u64 / w.max(1) as u64) as u32;
-    if keep == 0 || keep >= ih {
+    if (iw, ih) == (w, h) {
         return None;
     }
     let time = fs::metadata(path).and_then(|m| m.modified()).ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
     let stem = Path::new(path).file_stem()?.to_string_lossy().into_owned();
-    let out = cache_dir().join(format!("wall/{stem}-{time}-{iw}x{keep}.png"));
+    let out = cache_dir().join(format!("wall/{stem}-{time}-{iw}x{ih}-{w}x{h}.png"));
     if !out.exists() {
         fs::create_dir_all(out.parent()?).ok()?;
         let tmp = out.with_extension("tmp");
-        image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.crop_imm(0, 0, iw, keep).to_rgb8().save_with_format(&tmp, image::ImageFormat::Png).ok()?;
+        let (x, cw, ch) = cover(iw, ih, w, h);
+        let img = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
+        let img = img.crop_imm(x, 0, cw, ch).resize_exact(w, h, image::imageops::FilterType::CatmullRom);
+        img.to_rgb8().save_with_format(&tmp, image::ImageFormat::Png).ok()?;
         fs::rename(&tmp, &out).ok()?;
     }
     Some(out)
@@ -74,7 +83,7 @@ pub fn set_wallpaper(path: &str, screens: &[Screen]) -> Result<(), String> {
     if path.is_empty() {
         return Err("No wallpaper found".into());
     }
-    let files: Vec<PathBuf> = screens.iter().filter(|s| s.on).map(|s| cropped(path, s.width, s.height).unwrap_or(path.into())).collect();
+    let files: Vec<PathBuf> = screens.iter().filter(|s| s.on).map(|s| fitted(path, s.width, s.height).unwrap_or(path.into())).collect();
     let mut c = silent("feh");
     c.args(["--no-fehbg", "--bg-fill"]);
     if files.is_empty() { c.arg(path) } else { c.args(files) };
@@ -246,6 +255,13 @@ pub fn shell() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wallpapers_cover_the_screen() {
+        assert_eq!(cover(1920, 1200, 1920, 1080), (0, 1920, 1080));
+        assert_eq!(cover(4000, 1000, 1000, 1000), (1500, 1000, 1000));
+        assert_eq!(cover(1, 1, 1920, 1080), (0, 1, 1));
+    }
 
     #[test]
     fn reads_ddcutil() {

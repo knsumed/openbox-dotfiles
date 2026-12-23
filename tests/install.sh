@@ -90,7 +90,8 @@ kill -0 $job 2>/dev/null && echo "ok   wrong password stays locked" || { echo "F
 xdotool type right1; xdotool key Return; sleep 3
 kill -0 $job 2>/dev/null && { echo "FAIL right password refused"; exit 1; } || echo "ok   right password unlocks"
 # Each distribution has its own Qt version, so the interface must load on all of them.
-sudo -iu tester env DISPLAY=:$SCREEN QT_QPA_PLATFORM=xcb LANG=C.UTF-8 timeout 8 .local/bin/dots shell >/tmp/shell.log 2>&1
+install -d -m700 -o tester /tmp/runtime-tester
+sudo -iu tester env XDG_RUNTIME_DIR=/tmp/runtime-tester DISPLAY=:$SCREEN QT_QPA_PLATFORM=xcb LANG=C.UTF-8 timeout 8 .local/bin/dots shell >/tmp/shell.log 2>&1
 grep -q "Configuration Loaded" /tmp/shell.log && ! grep -q "is not a type\|Failed to load\|ReferenceError\|TypeError" /tmp/shell.log && echo "ok   interface loads" || { echo "FAIL interface"; cat /tmp/shell.log; exit 1; }
 T
 sed -i 's#^echo .<!-- edited#sudo bash /tmp/unlock.sh || failed=1\n&#' /tmp/as-user.sh

@@ -239,18 +239,19 @@
       <action name="Resize"/>
     </mousebind>
   </context>
-  <context name="Client">
+  <!-- Desktop widgets stay below the windows when clicked. -->
+      <context name="Client">
     <mousebind button="Left" action="Press">
       <action name="Focus"/>
-      <action name="Raise"/>
+      <action name="If"><title>quickshell</title><then/><else><action name="Raise"/></else></action>
     </mousebind>
     <mousebind button="Middle" action="Press">
       <action name="Focus"/>
-      <action name="Raise"/>
+      <action name="If"><title>quickshell</title><then/><else><action name="Raise"/></else></action>
     </mousebind>
     <mousebind button="Right" action="Press">
       <action name="Focus"/>
-      <action name="Raise"/>
+      <action name="If"><title>quickshell</title><then/><else><action name="Raise"/></else></action>
     </mousebind>
   </context>
   <context name="Icon">

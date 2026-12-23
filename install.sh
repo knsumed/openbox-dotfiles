@@ -180,7 +180,7 @@ case " $ID ${ID_LIKE:-} " in
   *) die "This works on Arch, Fedora and Debian, not on ${PRETTY_NAME:-$ID}." ;;
 esac
 
-COMMON=(openbox picom kitty feh playerctl brightnessctl ddcutil xss-lock mate-polkit thunar sddm wireplumber bluez git curl gcc make autoconf automake bc)
+COMMON=(openbox picom kitty feh playerctl brightnessctl ddcutil xss-lock mate-polkit thunar sddm wireplumber bluez upower git curl gcc make autoconf automake bc)
 case $DISTRO in
   arch) PKGS=("${COMMON[@]}" quickshell rust networkmanager pipewire-pulse bluez-utils qt6-svg qt6-imageformats ttf-jetbrains-mono
     imagemagick gtk-update-icon-cache xorg-server xorg-xinit xorg-xrandr xorg-xset xorg-xrdb xorg-xdpyinfo pkgconf

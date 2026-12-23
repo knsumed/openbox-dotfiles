@@ -432,10 +432,12 @@ fn watch_x(app: Arc<App>) {
     }
 }
 
+/// shortcut: looks once a second, use inotify if that ever shows up in power use.
 fn watch_config(app: Arc<App>) {
     let mut rejected = String::new();
     loop {
         thread::sleep(Duration::from_secs(1));
+        app.send("wallpapers", json!({ "items": system::wallpapers() }), true); // only sent when it changed
         let mut st = lock(&app.state);
         // Read under the lock, so our own saves are never mistaken for the user's.
         let Ok(now) = std::fs::read_to_string(config::path()) else { continue };
