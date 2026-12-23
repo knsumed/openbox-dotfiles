@@ -37,7 +37,7 @@ Rectangle {
     }
 
     // A click anywhere closes the menus
-    MouseArea { anchors.fill: parent; onClicked: { users.shown = false; power.shown = false; password.forceActiveFocus(); } }
+    MouseArea { anchors.fill: parent; onClicked: { users.shown = false; power.shown = false; sessions.shown = false; password.forceActiveFocus(); } }
 
     component Txt: Text {
         color: config.text
@@ -58,6 +58,7 @@ Rectangle {
     component Entry: Rectangle {
         id: entry
         property string label
+        property bool current: false
         signal picked
         width: parent ? parent.width : 0
         height: 46
@@ -68,7 +69,7 @@ Rectangle {
         Keys.onSpacePressed: picked()
         Accessible.role: Accessible.Button
         Accessible.name: label
-        Txt { text: entry.label; font.pixelSize: 16; elide: Text.ElideRight; anchors { left: parent.left; right: parent.right; margins: 16; verticalCenter: parent.verticalCenter } }
+        Txt { text: entry.label; font.pixelSize: 16; color: entry.current ? config.primary : config.text; font.weight: entry.current ? Font.DemiBold : Font.Normal; elide: Text.ElideRight; anchors { left: parent.left; right: parent.right; margins: 16; verticalCenter: parent.verticalCenter } }
         MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; onClicked: entry.picked() }
     }
 
@@ -228,7 +229,7 @@ Rectangle {
         // ---- power
         Rectangle {
             id: button
-            visible: sddm.canPowerOff || sddm.canReboot || sddm.canSuspend || sessionModel.count > 1
+            visible: sddm.canPowerOff || sddm.canReboot || sddm.canSuspend
             x: 1800; y: 976; width: 62; height: 62; radius: 31
             color: config.card
             activeFocusOnTab: true
@@ -238,7 +239,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: "Power"
             Glyph { anchors.centerIn: parent; color: config.text; path: "M12 3V11M7.5 6.2A7.5 7.5 0 1 0 16.5 6.2" }
-            MouseArea { anchors.fill: parent; onClicked: power.shown = !power.shown }
+            MouseArea { anchors.fill: parent; onClicked: { sessions.shown = false; users.shown = false; power.shown = !power.shown } }
         }
         Menu {
             id: power
@@ -249,21 +250,59 @@ Rectangle {
                 id: actions
                 x: 8; y: 8
                 width: parent.width - 16
-                // Clicking moves on to the next installed session.
-                Entry {
-                    visible: sessionModel.count > 1
-                    label: "Session: " + (names.count > root.session ? names.itemAt(root.session).text : "")
-                    onPicked: root.session = (root.session + 1) % sessionModel.count
-                }
                 Entry { visible: sddm.canSuspend; label: "Sleep"; onPicked: { power.shown = false; sddm.suspend(); } }
                 Entry { visible: sddm.canReboot; label: "Restart"; onPicked: sddm.reboot() }
                 Entry { visible: sddm.canPowerOff; label: "Power off"; onPicked: sddm.powerOff() }
             }
         }
-        Repeater {
-            id: names
-            model: sessionModel
-            Txt { required property var model; visible: false; text: model.name }
+
+        // ---- session
+        Rectangle {
+            id: sessionPill
+            readonly property string current: names.count > root.session ? names.itemAt(root.session)?.label ?? "" : ""
+            visible: names.count > 0
+            x: 58; y: 976; height: 62; radius: 31
+            width: sessionRow.width + 52
+            color: config.card
+            activeFocusOnTab: true
+            border { width: activeFocus ? 2 : 0; color: config.primary }
+            function toggle() { users.shown = false; power.shown = false; sessions.shown = !sessions.shown; }
+            Keys.onReturnPressed: toggle()
+            Keys.onSpacePressed: toggle()
+            Accessible.role: Accessible.Button
+            Accessible.name: "Session: " + current
+            Row {
+                id: sessionRow
+                x: 26
+                height: parent.height
+                spacing: 12
+                Glyph { anchors.verticalCenter: parent.verticalCenter; color: config.primary; path: "M4 5H20V16H4ZM9 20H15M12 16V20" }
+                Txt { anchors.verticalCenter: parent.verticalCenter; text: sessionPill.current }
+                Txt { anchors.verticalCenter: parent.verticalCenter; text: "\u2304" }
+            }
+            MouseArea { anchors.fill: parent; onClicked: sessionPill.toggle() }
+        }
+        Menu {
+            id: sessions
+            width: 320
+            height: sessionList.height + 16
+            anchors { bottom: sessionPill.top; bottomMargin: 12; left: sessionPill.left }
+            Column {
+                id: sessionList
+                x: 8; y: 8
+                width: parent.width - 16
+                Repeater {
+                    id: names
+                    model: sessionModel
+                    Entry {
+                        required property int index
+                        required property var model
+                        label: model.name
+                        current: index === root.session
+                        onPicked: { root.session = index; sessions.shown = false; password.forceActiveFocus(); }
+                    }
+                }
+            }
         }
     }
 
