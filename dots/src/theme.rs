@@ -158,9 +158,10 @@ fn extract(path: &Path) -> Hue {
             continue;
         }
         let bin = &mut bins[(b.atan2(a).to_degrees().rem_euclid(360.0) / 15.0) as usize % 24];
-        bin.0 += c;
-        bin.1 += a * c;
-        bin.2 += b * c;
+        // Squared, so a vivid subject beats a large dull area.
+        bin.0 += c * c;
+        bin.1 += a * c * c;
+        bin.2 += b * c * c;
     }
     let (w, a, b) = bins.into_iter().max_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
     if w == 0.0 {

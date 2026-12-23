@@ -89,7 +89,11 @@ impl X {
     fn ask(&self, win: u32, kind: u32, data: [u32; 5]) -> Res<()> {
         let ev = ClientMessageEvent::new(32, win, kind, data);
         self.conn.send_event(false, self.root, EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT, ev)?;
-        self.conn.flush()?;
+        self.sync()
+    }
+    /// Waits for the server: a connection closed too early loses its last requests.
+    fn sync(&self) -> Res<()> {
+        self.conn.get_input_focus()?.reply()?;
         Ok(())
     }
     // Source 2 means "a pager asked", which Openbox always honours.
@@ -107,13 +111,14 @@ impl X {
     pub fn focus_shell(&self) -> Res<bool> {
         let sizes: Vec<(u16, u16)> = crate::screens::read(&self.conn, self.root)?.iter().filter(|s| s.on).map(|s| (s.width as u16, s.height as u16)).collect();
         for id in self.cards(self.root, self.atoms._NET_CLIENT_LIST_STACKING)?.into_iter().rev() {
-            if !self.class(id).unwrap_or_default().to_lowercase().contains("quickshell") {
+            // Quickshell panels carry no class, but no other dock covers a whole screen.
+            if !self.cards(id, self.atoms._NET_WM_WINDOW_TYPE)?.contains(&self.atoms._NET_WM_WINDOW_TYPE_DOCK) {
                 continue;
             }
             let (Ok(g), Ok(a)) = (self.conn.get_geometry(id)?.reply(), self.conn.get_window_attributes(id)?.reply()) else { continue };
             if a.map_state == MapState::VIEWABLE && sizes.contains(&(g.width, g.height)) {
                 self.conn.set_input_focus(InputFocus::POINTER_ROOT, id, CURRENT_TIME)?;
-                self.conn.flush()?;
+                self.sync()?;
                 return Ok(true);
             }
         }
