@@ -65,7 +65,7 @@ Versions minimales visées : Fedora 43, Debian 13.
 
 **Écrans.** Après « Apply », une confirmation apparaît : sans réponse sous 15 secondes, l'ancien réglage revient. Le dernier écran allumé ne peut pas être éteint. La luminosité d'un écran externe n'apparaît que s'il accepte le réglage (DDC).
 
-**Raccourcis par défaut.** Super + Espace : lanceur. Super + W : fonds. Super + H : Settings. Super + A : fermer. Super + Échap : power. Super + L : verrouiller. Super + Entrée : kitty. Super + ←/→ : bureaux. Super + P : lecture/pause. Modifiables dans Settings, avec alerte en cas de conflit.
+**Raccourcis par défaut.** Super + D : lanceur. Super + W : fonds. Super + H : Settings. Super + A : fermer. Super + Échap : power. Super + L : verrouiller. Super + Entrée : kitty. Super + ←/→ : bureaux. Super + P : lecture/pause. Modifiables dans Settings, avec alerte en cas de conflit.
 
 **Images.** Le fond et l'image néon de l'utilisateur sont installés par défaut en local. Ils sont exclus de git, car ils appartiennent à leurs auteurs. Sans eux, un fond de la maquette prend le relais.
 

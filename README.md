@@ -20,7 +20,7 @@ Run the script again to update. `./install.sh --uninstall` puts your previous fi
 
 | Keys | Action |
 |---|---|
-| Super + Space | Applications |
+| Super + D | Applications |
 | Super + H | Settings |
 | Super + A | Close window |
 | Super + W | Wallpapers |

@@ -11,7 +11,7 @@ fn run(cmd: &str) -> String {
 fn table() -> Vec<(&'static str, &'static str, &'static str, String)> {
     let desk = |to| format!("<action name=\"GoToDesktop\"><to>{to}</to><wrap>yes</wrap></action>");
     vec![
-        ("open_applications", "Open applications", "W-space", run("dots ui launcher")),
+        ("open_applications", "Open applications", "W-d", run("dots ui launcher")),
         ("open_wallpapers", "Open wallpapers", "W-w", run("dots ui wallpapers")),
         ("open_settings", "Open settings", "W-h", run("dots ui settings")),
         ("open_power", "Open power menu", "W-Escape", run("dots ui power")),

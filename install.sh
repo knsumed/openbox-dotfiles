@@ -367,7 +367,7 @@ if [[ $LOGIN == yes ]]; then login_screen; fi
 # ---------------------------------------------------------------- end
 
 say "Done. Log out and choose the Openbox session."
-echo "Super+H opens the settings, Super+Space the applications, Super+A closes a window."
+echo "Super+H opens the settings, Super+D the applications, Super+A closes a window."
 echo "Your own pictures: ./install.sh --wallpaper FILE --lock FILE"
 if ! systemctl is-active -q NetworkManager 2>/dev/null; then warn "NetworkManager is not running: the Wi-Fi page stays empty until you enable it (sudo systemctl enable --now NetworkManager)."; fi
 if ! systemctl is-active -q bluetooth 2>/dev/null; then warn "Bluetooth is off: sudo systemctl enable --now bluetooth"; fi
