@@ -182,17 +182,33 @@ pub fn lock() -> Result<(), String> {
         "--ind-pos=x+w*0.42:y+h*0.875".into(), "--radius=80".into(), "--ring-width=9".into(),
         "--inside-color=00000000".into(), "--insidever-color=00000000".into(), "--insidewrong-color=00000000".into(),
         format!("--ring-color={track}"), format!("--ringver-color={primary}"), format!("--ringwrong-color={secondary}"),
-        format!("--keyhl-color={primary}"), format!("--bshl-color={secondary}"), "--separator-color=00000000".into(), "--line-uses-inside".into(),
+        format!("--keyhl-color={primary}"), format!("--bshl-color={secondary}"), "--separator-color=00000000".into(), "--line-uses-inside".into(), "--force-clock".into(),
+        "--pass-media-keys".into(), "--pass-screen-keys".into(), "--pass-volume-keys".into(),
         "--time-pos=x+w*0.49:y+h*0.885".into(), "--time-align=1".into(), "--time-size=92".into(), "--time-font=Outfit".into(), format!("--time-color={text}"), "--time-str=%H:%M".into(),
         "--date-pos=x+w*0.492:y+h*0.925".into(), "--date-align=1".into(), "--date-size=24".into(), "--date-font=Outfit".into(), format!("--date-color={text}"), "--date-str=%A %-d %B".into(),
         "--greeter-text=".into(), "--verif-text=".into(), "--wrong-text=".into(), "--noinput-text=".into(), "--lock-text=".into(), "--lockfailed-text=".into(),
     ];
-    let args: Vec<String> = args.into();
-    match Command::new("betterlockscreen").args(["-l", "--"]).args(&args).stdout(Stdio::null()).status() {
-        Ok(s) if s.success() => Ok(()),
-        // Never leave the session open because the pretty version failed.
-        _ => succeeds("i3lock-color", &["-n", "-c", "0a0818"]).map_err(|e| format!("The screen could not be locked: {e}")),
+    let mut args: Vec<String> = args.into();
+    let picture = cache_dir().with_file_name("betterlockscreen/current/lock_resize.png");
+    if picture.is_file() {
+        args.push(format!("--image={}", picture.display()));
     }
+    run_lock(&args, &["--color=0a0818"])
+}
+
+/// betterlockscreen only prepares the picture: it reports success even when nothing was locked.
+fn run_lock(pretty: &[String], plain: &[&str]) -> Result<(), String> {
+    // Ends once unlocked. Never leave the session open because the pretty version failed.
+    if Command::new("i3lock-color").arg("--nofork").args(plain).args(pretty).status().is_ok_and(|s| s.success()) {
+        return Ok(());
+    }
+    let r = succeeds("i3lock-color", &[&["--nofork"], plain].concat());
+    // The second try also fails when our own lock is already there. Processes that ended do not count.
+    let me = fs::metadata("/proc/self").map(|m| std::os::unix::fs::MetadataExt::uid(&m).to_string()).unwrap_or_default();
+    if r.is_ok() || succeeds("pgrep", &["-u", &me, "-r", "S,R,D", "-x", "i3lock-color"]).is_ok() {
+        return Ok(());
+    }
+    r.map_err(|e| format!("The screen could not be locked: {e}"))
 }
 
 pub fn power(action: &str) -> Result<(), String> {

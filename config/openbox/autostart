@@ -3,7 +3,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 dots daemon &
 # Without vsync-capable OpenGL (virtual machines), fall back to the plain renderer.
-(picom || picom --backend xrender --no-vsync) &
+(picom || picom --backend xrender --no-vsync --no-use-damage) &
 # Locks before sleep and when the screen saver starts.
 xset s 600
 xss-lock --transfer-sleep-lock -- dots lock &

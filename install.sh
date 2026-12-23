@@ -83,7 +83,7 @@ put() { # put <source> <destination>
   if [[ -f $2 ]] && cmp -s "$1" "$2"; then return; fi
   if [[ -e $2 || -L $2 ]]; then keep "$NOW" "$2"; rm -f "$2"; fi
   mkdir -p "$(dirname "$2")"
-  cp "$1" "$2"
+  install -m644 "$1" "$2"
 }
 
 # Adds one line to a file of yours, first or last, and nothing else.
@@ -109,13 +109,14 @@ uninstall() {
   [[ -f $LIST ]] || die "Nothing to undo: $LIST does not exist."
   ask "Put your previous files back and remove the desktop?" || exit 1
   if command -v dots >/dev/null || [[ -x $HOME/.local/bin/dots ]]; then pkill -u "$UID" -x dots || true; fi
-  local kind f previous
+  local kind f n previous
   while read -r kind f; do
     case $kind in
       line)
         [[ -f $f ]] || continue
         keep "removed-$NOW" "$f"
-        grep -vxF -e "$GTK_LINE" -e "$SHELL_LINE" "$f" >"$f.dots" || true
+        n=$(grep -nxF -m1 -e "$GTK_LINE" -e "$SHELL_LINE" "$f" | cut -d: -f1) || continue
+        sed "${n}d" "$f" >"$f.dots" # unlike grep, sed adds no final line break
         cat "$f.dots" >"$f"
         rm "$f.dots"
         [[ -s $f ]] || rm "$f" ;;
@@ -130,6 +131,10 @@ uninstall() {
   mv "$LIST" "$BACKUP/files-$NOW.txt"
   mv "$BACKUP/original" "$BACKUP/original-$NOW"
   rm -rf "$DATA/shell" "$DATA/prompt.sh"
+  if [[ -f $DATA/previous-look ]]; then
+    while read -r kind f; do gsettings set org.gnome.desktop.interface "$kind" "$f" || true; done <"$DATA/previous-look"
+    rm "$DATA/previous-look"
+  fi
 
   if [[ -d $THEME || -e /etc/sddm.conf.d/dots.conf || -e /usr/local/share/dots-lock ]]; then
     say "Removing the login theme and the lock program (sudo)"
@@ -176,17 +181,18 @@ case $DISTRO in
   arch) PKGS=("${COMMON[@]}" quickshell rust networkmanager pipewire-pulse bluez-utils qt6-svg qt6-imageformats ttf-jetbrains-mono
     imagemagick gtk-update-icon-cache xorg-server xorg-xinit xorg-xrandr xorg-xset xorg-xrdb xorg-xdpyinfo pkgconf
     cairo fontconfig libev libjpeg-turbo libxinerama libxkbcommon-x11 libxrandr pam xcb-util-image xcb-util-xrm) ;;
-  fedora) PKGS=("${COMMON[@]}" quickshell cargo NetworkManager-wifi pipewire-pulseaudio qt6-qtsvg qt6-qtimageformats jetbrains-mono-fonts
+  fedora) PKGS=("${COMMON[@]}" quickshell cargo sddm-x11 mesa-dri-drivers NetworkManager-wifi pipewire-pulseaudio qt6-qtsvg qt6-qtimageformats jetbrains-mono-fonts
     ImageMagick gtk-update-icon-cache xorg-x11-server-Xorg xorg-x11-xinit xrandr xset xrdb xdpyinfo procps-ng pkgconf-pkg-config
     cairo-devel fontconfig-devel libev-devel libjpeg-turbo-devel libXinerama-devel libxkbcommon-devel libxkbcommon-x11-devel
     libXrandr-devel pam-devel xcb-util-image-devel xcb-util-xrm-devel) ;;
-  debian) PKGS=("${COMMON[@]}" quickshell cargo network-manager pipewire-pulse qt6-svg-plugins qt6-image-formats-plugins qt6-gtk-platformtheme
+  debian) PKGS=("${COMMON[@]}" quickshell cargo libgl1-mesa-dri dbus-user-session network-manager wpasupplicant pipewire-audio libspa-0.2-bluetooth qt6-svg-plugins qt6-image-formats-plugins qt6-gtk-platformtheme
     qml6-module-qtquick-shapes qml6-module-qtquick-effects qml6-module-qtquick-dialogs fonts-jetbrains-mono procps
     imagemagick gtk-update-icon-cache xserver-xorg xinit x11-xserver-utils x11-utils pkg-config
     libcairo2-dev libfontconfig1-dev libev-dev libjpeg-dev libpam0g-dev libxcb-composite0-dev libxcb-image0-dev libxcb-randr0-dev
     libxcb-util-dev libxcb-xinerama0-dev libxcb-xkb-dev libxcb-xrm-dev libxkbcommon-dev libxkbcommon-x11-dev) ;;
 esac
 
+# The extras recommended by the login screen would bring all of KDE Plasma.
 packages() {
   case $DISTRO in
     # Arch does not support installing without updating.
@@ -194,7 +200,7 @@ packages() {
     fedora)
       sudo dnf -y install dnf-plugins-core
       sudo dnf -y copr enable errornointernet/quickshell
-      sudo dnf -y install "${PKGS[@]}" ;;
+      sudo dnf -y --setopt=install_weak_deps=False install "${PKGS[@]}" ;;
     debian)
       sudo apt-get update
       if [[ ${VERSION_CODENAME:-} == trixie ]] && [[ $(apt-cache policy quickshell) != *Candidate:\ [0-9]* ]]; then
@@ -202,7 +208,7 @@ packages() {
           sudo tee /etc/apt/sources.list.d/dots-backports.sources >/dev/null
         sudo apt-get update
       fi
-      sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${PKGS[@]}" ;;
+      sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${PKGS[@]}" ;;
   esac
 }
 
@@ -223,8 +229,10 @@ lock_program() {
     die "The lock screen could not be built, see $CACHE/lock.log"
   sudo install -Dm755 "$CACHE/src/i3lock-color/build/i3lock" /usr/local/bin/i3lock-color
   sudo install -Dm755 "$CACHE/src/betterlockscreen/betterlockscreen" /usr/local/bin/betterlockscreen
-  # Without this file no password would ever be accepted.
-  [[ -e /etc/pam.d/i3lock ]] || sudo install -Dm644 "$CACHE/src/i3lock-color/pam/i3lock" /etc/pam.d/i3lock
+  # Without a rule that fits the distribution, no password would ever be accepted.
+  if [[ ! -e /etc/pam.d/i3lock ]]; then
+    if [[ $DISTRO == debian ]]; then echo '@include common-auth'; else echo 'auth include system-auth'; fi | sudo tee /etc/pam.d/i3lock >/dev/null
+  fi
   sudo touch /usr/local/share/dots-lock
 }
 
@@ -302,8 +310,8 @@ cp -r "$REPO/shell" "$DATA/shell"
 cp "$REPO/config/prompt.sh" "$DATA/prompt.sh"
 mkdir -p "$DATA/wallpapers"
 cp -n "$REPO"/wallpapers/*.jpg "$DATA/wallpapers/" || true
-if [[ -n $WALLPAPER ]]; then cp "$WALLPAPER" "$DATA/wallpapers/jinx.jpg"; fi
-if [[ -n $LOCK ]]; then cp "$LOCK" "$DATA/lock.jpg"; fi
+if [[ -n $WALLPAPER ]]; then install -m644 "$WALLPAPER" "$DATA/wallpapers/jinx.jpg"; fi
+if [[ -n $LOCK ]]; then install -m644 "$LOCK" "$DATA/lock.jpg"; fi
 
 # Written by the program at each theme change
 for f in "$HOME/.themes/Dots" "$CONFIG"/gtk-{3,4}.0/{dots.css,settings.ini} "$CONFIG/kitty/dots.conf" \
@@ -313,6 +321,11 @@ line first "$CONFIG/gtk-4.0/gtk.css" "$GTK_LINE"
 for f in "$HOME/.bashrc" "$HOME/.zshrc"; do
   if [[ -f $f ]]; then line last "$f" "$SHELL_LINE"; fi
 done
+if [[ ! -e $DATA/previous-look ]] && command -v gsettings >/dev/null; then
+  for k in color-scheme icon-theme; do
+    v=$(gsettings get org.gnome.desktop.interface $k 2>/dev/null) && echo "$k $v" >>"$DATA/previous-look" || true
+  done
+fi
 "$HOME/.local/bin/dots" apply || warn "Some theme files were not written (see above)."
 
 if [[ $LOGIN == yes ]]; then login_screen; fi

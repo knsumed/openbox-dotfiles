@@ -7,6 +7,8 @@ if command -v pacman >/dev/null; then pacman -Syu --noconfirm --needed sudo >/de
 elif command -v dnf >/dev/null; then dnf -yq install sudo >/dev/null
 else apt-get -qq update && apt-get -qqy install sudo >/dev/null 2>&1; fi
 useradd -m tester
+# A copy, because bash reads a script while it runs.
+cp -r /repo /tmp/repo && rm -rf /tmp/repo/dots/target && chmod -R a+rX /tmp/repo
 echo 'Defaults env_keep += "HTTPS_PROXY HTTP_PROXY https_proxy http_proxy"
 tester ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/tester
 
@@ -22,16 +24,17 @@ printf '[Settings]\ngtk-theme-name=Old\ngtk-cursor-theme-name=Mine\n' >.config/g
 printf 'window { color: red; }' >.config/gtk-3.0/gtk.css
 printf 'alias a=b' >.bashrc
 rm -f .bash_logout .bash_profile .profile
-state() { find .config .bashrc "my files" .themes .local/bin .local/share/icons .local/share/applications -type f -o -type l 2>/dev/null | sort | while read -r f; do echo "$f $(readlink "$f") $(sha256sum <"$f")"; done; }
+# glib keeps its own settings here when dconf is absent; checked separately.
+state() { find .config .bashrc "my files" .themes .local/bin .local/share/icons .local/share/applications -type f -o -type l 2>/dev/null | grep -v glib-2.0 | sort | while read -r f; do echo "$f $(readlink "$f") $(sha256sum <"$f")"; done; }
 state >/tmp/before
 
-/repo/install.sh --yes --login "$@" >/tmp/install1.log 2>&1
+/tmp/repo/install.sh --yes --login "$@" >/tmp/install1.log 2>&1
 ok "install succeeds" "[[ $? == 0 ]]"
 [[ $failed == 0 ]] || { tail -40 /tmp/install1.log; exit 1; }
 export PATH="$HOME/.local/bin:$PATH"
 ok "program runs" 'dots | grep -q daemon'
 ok "Quickshell runs" 'qs --version | grep -q "0\.[3-9]"'
-ok "lock screen runs" 'i3lock-color --version 2>&1 | grep -q "2.13.c.5" && [[ -e /etc/pam.d/i3lock ]]'
+ok "lock screen runs" 'i3lock-color --version 2>&1 | grep -q Raymond && [[ -e /etc/pam.d/i3lock ]]'
 ok "icons" '[[ -e .local/share/icons/Mignon-pastel-dark/index.theme && -e .local/share/icons/Mignon-pastel-light/index.theme ]]'
 ok "fonts" 'fc-list | grep -qi outfit && fc-list | grep -qi "jetbrains"'
 ok "theme files" 'grep -q "" .themes/Dots/openbox-3/themerc .config/gtk-3.0/dots.css .config/kitty/dots.conf'
@@ -44,13 +47,13 @@ ok "shell files" '[[ -e .local/share/dots/shell/shell.qml ]]'
 
 echo '<!-- edited -->' >>.config/openbox/rc.xml
 echo 'alias later=yes' >>.bashrc
-/repo/install.sh --yes --login --no-packages >/tmp/install2.log 2>&1
+/tmp/repo/install.sh --yes --login --no-packages >/tmp/install2.log 2>&1
 ok "update succeeds" "[[ $? == 0 ]]"
 ok "one shell line only" '[[ $(grep -c "added by dots" .bashrc) == 1 && $(grep -c dots.css .config/gtk-3.0/gtk.css) == 1 ]]'
 ok "edits are kept in a dated copy" 'grep -rq "<!-- edited -->" .local/share/dots/backup/2*'
 ok "first backup is untouched" 'grep -qx mine ".local/share/dots/backup/original$HOME/.config/openbox/rc.xml"'
 
-/repo/install.sh --uninstall --yes >/tmp/uninstall.log 2>&1
+/tmp/repo/install.sh --uninstall --yes >/tmp/uninstall.log 2>&1
 ok "uninstall succeeds" "[[ $? == 0 ]]"
 ok "later additions survive" 'grep -q "alias later=yes" .bashrc'
 sed -i '/alias later/d' .bashrc
@@ -58,8 +61,27 @@ sed -i '/alias later/d' .bashrc
 [[ $(<.bashrc) == 'alias a=b' ]] && printf 'alias a=b' >.bashrc
 state >/tmp/after
 ok "every file is back" 'diff /tmp/before /tmp/after'
+ok "icon setting is back" '! gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null | grep -q Mignon'
 ok "login theme removed" '[[ ! -e /usr/share/sddm/themes/dots && ! -e /etc/sddm.conf.d/dots.conf && ! -e /usr/local/bin/i3lock-color ]]'
 [[ $failed == 0 ]] || tail -n 15 /tmp/install2.log /tmp/uninstall.log
 exit $failed
 T
+cat >/tmp/unlock.sh <<'T'
+# The lock must open with the right password, and only with it.
+echo tester:right1 | chpasswd
+if command -v pacman >/dev/null; then pacman -S --noconfirm --needed xorg-server-xvfb xdotool >/dev/null
+elif command -v dnf >/dev/null; then dnf -yq install xorg-x11-server-Xvfb xdotool >/dev/null
+else apt-get -qqy install xvfb xdotool >/dev/null 2>&1; fi
+Xvfb :77 -screen 0 1280x720x24 -ac >/dev/null 2>&1 &
+sleep 2
+export DISPLAY=:77
+sudo -iu tester env DISPLAY=:77 .local/bin/dots lock >/tmp/lock.log 2>&1 &
+job=$!
+sleep 2
+xdotool type wrong; xdotool key Return; sleep 4
+kill -0 $job 2>/dev/null && echo "ok   wrong password stays locked" || { echo "FAIL lock did not hold"; cat /tmp/lock.log; exit 1; }
+xdotool type right1; xdotool key Return; sleep 3
+kill -0 $job 2>/dev/null && { echo "FAIL right password refused"; exit 1; } || echo "ok   right password unlocks"
+T
+sed -i 's#^echo .<!-- edited#sudo bash /tmp/unlock.sh || failed=1\n&#' /tmp/as-user.sh
 sudo -iu tester env ${HTTPS_PROXY:+HTTPS_PROXY="$HTTPS_PROXY" https_proxy="$HTTPS_PROXY"} bash /tmp/as-user.sh

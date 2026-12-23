@@ -116,7 +116,7 @@ impl X {
                 continue;
             }
             let (Ok(g), Ok(a)) = (self.conn.get_geometry(id)?.reply(), self.conn.get_window_attributes(id)?.reply()) else { continue };
-            if a.map_state == MapState::VIEWABLE && sizes.contains(&(g.width, g.height)) {
+            if a.map_state == MapState::VIEWABLE && sizes.iter().any(|(w, h)| g.width >= *w && g.height >= *h) {
                 self.conn.set_input_focus(InputFocus::POINTER_ROOT, id, CURRENT_TIME)?;
                 self.sync()?;
                 return Ok(true);
