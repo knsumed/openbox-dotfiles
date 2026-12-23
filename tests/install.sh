@@ -8,7 +8,7 @@ elif command -v dnf >/dev/null; then dnf -yq install sudo >/dev/null
 else apt-get -qq update && apt-get -qqy install sudo >/dev/null 2>&1; fi
 useradd -m tester
 # A copy, because bash reads a script while it runs.
-cp -r /repo /tmp/repo && rm -rf /tmp/repo/dots/target && chmod -R a+rX /tmp/repo
+cp -r /repo /tmp/repo && rm -rf /tmp/repo/dots/target /tmp/repo/local && chmod -R a+rX /tmp/repo
 echo 'Defaults env_keep += "HTTPS_PROXY HTTP_PROXY https_proxy http_proxy"
 tester ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/tester
 
@@ -44,12 +44,15 @@ ok "the import comes first" 'head -n1 .config/gtk-3.0/gtk.css | grep -q dots.css
 ok "linked file is not written through" 'grep -qx "font_size 9" "my files/kitty.conf" && [[ ! -L .config/kitty/kitty.conf ]]'
 ok "bash still starts" 'bash -ic "alias a; alias fetch" 2>/dev/null | grep -c alias | grep -qx 2'
 ok "login theme" '[[ -e /usr/share/sddm/themes/dots/Main.qml ]] && grep -q dots /etc/sddm.conf.d/zz-dots.conf && readlink /etc/systemd/system/display-manager.service | grep -q sddm'
+ok "pictures" 'cmp -s /tmp/repo/pictures/wallpaper.jpg .local/share/dots/wallpapers/jinx.jpg && cmp -s /tmp/repo/pictures/lock.jpg .local/share/dots/lock.jpg && cmp -s /tmp/repo/pictures/lock.jpg /usr/share/sddm/themes/dots/background.jpg'
 ok "shell files" '[[ -e .local/share/dots/shell/shell.qml ]]'
 
 echo '<!-- edited -->' >>.config/openbox/rc.xml
 echo 'alias later=yes' >>.bashrc
+/tmp/repo/install.sh --yes --login --no-packages --wallpaper /tmp/repo/wallpapers/iris.jpg >/tmp/install2.log 2>&1
 /tmp/repo/install.sh --yes --login --no-packages >/tmp/install2.log 2>&1
 ok "update succeeds" "[[ $? == 0 ]]"
+ok "an update keeps your picture" 'cmp -s /tmp/repo/wallpapers/iris.jpg .local/share/dots/wallpapers/jinx.jpg'
 ok "one shell line only" '[[ $(grep -c "added by dots" .bashrc) == 1 && $(grep -c dots.css .config/gtk-3.0/gtk.css) == 1 ]]'
 ok "edits are kept in a dated copy" 'grep -rq "<!-- edited -->" .local/share/dots/backup/2*'
 ok "first backup is untouched" 'grep -qx mine ".local/share/dots/backup/original$HOME/.config/openbox/rc.xml"'

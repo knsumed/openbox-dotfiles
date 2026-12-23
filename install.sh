@@ -28,8 +28,8 @@ usage() {
   cat <<'T'
 Usage: ./install.sh [options]
 
-  --wallpaper FILE   your desktop picture (default: local/wallpaper.jpg if present)
-  --lock FILE        your lock and login picture (default: local/lock.jpg if present)
+  --wallpaper FILE   another desktop picture (default: pictures/wallpaper.jpg)
+  --lock FILE        another lock and login picture (default: pictures/lock.jpg)
   --login            use the login screen (SDDM) without asking
   --no-login         leave the login screen alone
   --no-packages      do not install any system package
@@ -264,7 +264,7 @@ login_screen() {
   sudo rm -rf "$THEME"
   sudo mkdir -p "$THEME" /etc/sddm.conf.d
   sudo cp "$REPO"/sddm/dots/* "$THEME/"
-  if [[ -n $LOCK ]]; then sudo install -m644 "$LOCK" "$THEME/background.jpg"; else sudo sed -i 's/^background=.*/background=/' "$THEME/theme.conf"; fi
+  sudo install -m644 "$LOCK" "$THEME/background.jpg"
   # The login screen cannot read fonts in your home folder.
   sudo install -Dm644 "$REPO/fonts/Outfit.ttf" /usr/local/share/fonts/dots/Outfit.ttf
   sudo fc-cache -f /usr/local/share/fonts/dots
@@ -281,8 +281,14 @@ login_screen() {
 
 # ---------------------------------------------------------------- questions
 
-if [[ -z $WALLPAPER && -f $REPO/local/wallpaper.jpg ]]; then WALLPAPER=$REPO/local/wallpaper.jpg; fi
-if [[ -z $LOCK && -f $REPO/local/lock.jpg ]]; then LOCK=$REPO/local/lock.jpg; fi
+# Yours first, then the one already installed, then the one that comes with the repository.
+for f in "$REPO/pictures/wallpaper.jpg" "$DATA/wallpapers/jinx.jpg" "$REPO/local/wallpaper.jpg"; do
+  if [[ -f $f ]]; then default_wallpaper=$f; fi
+done
+for f in "$REPO/pictures/lock.jpg" "$DATA/lock.jpg" "$REPO/local/lock.jpg"; do
+  if [[ -f $f ]]; then default_lock=$f; fi
+done
+WALLPAPER=${WALLPAPER:-$default_wallpaper} LOCK=${LOCK:-$default_lock}
 
 say "Openbox desktop for $PRETTY_NAME"
 if ((PACKAGES)); then
@@ -334,8 +340,8 @@ cp -r "$REPO/shell" "$DATA/shell"
 cp "$REPO/config/prompt.sh" "$DATA/prompt.sh"
 mkdir -p "$DATA/wallpapers"
 cp -n "$REPO"/wallpapers/*.jpg "$DATA/wallpapers/" || true
-if [[ -n $WALLPAPER ]]; then install -m644 "$WALLPAPER" "$DATA/wallpapers/jinx.jpg"; fi
-if [[ -n $LOCK ]]; then install -m644 "$LOCK" "$DATA/lock.jpg"; fi
+if [[ ! $WALLPAPER -ef $DATA/wallpapers/jinx.jpg ]]; then install -m644 "$WALLPAPER" "$DATA/wallpapers/jinx.jpg"; fi
+if [[ ! $LOCK -ef $DATA/lock.jpg ]]; then install -m644 "$LOCK" "$DATA/lock.jpg"; fi
 
 # Written by the program at each theme change
 for f in "$HOME/.themes/Dots" "$CONFIG"/gtk-{3,4}.0/{dots.css,settings.ini} "$CONFIG/kitty/dots.conf" \
@@ -362,7 +368,7 @@ if [[ $LOGIN == yes ]]; then login_screen; fi
 
 say "Done. Log out and choose the Openbox session."
 echo "Super+H opens the settings, Super+Space the applications, Super+A closes a window."
-if [[ -z $WALLPAPER ]]; then echo "Your own pictures: ./install.sh --wallpaper FILE --lock FILE"; fi
+echo "Your own pictures: ./install.sh --wallpaper FILE --lock FILE"
 if ! systemctl is-active -q NetworkManager 2>/dev/null; then warn "NetworkManager is not running: the Wi-Fi page stays empty until you enable it (sudo systemctl enable --now NetworkManager)."; fi
 if ! systemctl is-active -q bluetooth 2>/dev/null; then warn "Bluetooth is off: sudo systemctl enable --now bluetooth"; fi
 echo "To undo everything: ./install.sh --uninstall"

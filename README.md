@@ -9,10 +9,10 @@ Works on **Arch**, **Fedora 43** and **Debian 13**.
 ```sh
 git clone https://github.com/knsumed/openbox-dotfiles
 cd openbox-dotfiles
-./install.sh --wallpaper ~/Pictures/desktop.jpg --lock ~/Pictures/lock.jpg
+./install.sh
 ```
 
-Both pictures are optional; ten wallpapers are included. The script lists what it installs and asks before it starts. The login screen is a separate question. Then log out and choose the **Openbox** session.
+The Jinx wallpaper and lock picture are included, with ten more wallpapers. To use your own: `./install.sh --wallpaper FILE --lock FILE`. The script lists what it installs and asks before it starts. The login screen is a separate question. Then log out and choose the **Openbox** session.
 
 Run the script again to update. `./install.sh --uninstall` puts your previous files back. Every file it replaces is copied to `~/.local/share/dots/backup` first.
 
@@ -50,5 +50,7 @@ docker run --rm -v "$PWD:/repo:ro" archlinux:latest bash /repo/tests/install.sh 
 ```
 
 ## Credits
+
+The pictures in `pictures/` show Jinx from Arcane / League of Legends, which belong to Riot Games and their artists. This is a fan project, not affiliated with Riot Games.
 
 Look inspired by Serpantinum. Icons: [Mignon](https://github.com/igorfmoraes/Mignon-icon-theme) (AGPL-3.0), downloaded from its author at install time. Font: [Outfit](https://github.com/Outfitio/Outfit-Fonts) (OFL, `fonts/OFL.txt`). Lock screen: [betterlockscreen](https://github.com/betterlockscreen/betterlockscreen) and [i3lock-color](https://github.com/Raymo111/i3lock-color).
