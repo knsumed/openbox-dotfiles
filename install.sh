@@ -19,7 +19,8 @@ die() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 ask() { # ask <question>: yes with --yes, no without a terminal
   if ((YES)); then return 0; fi
   local a
-  read -rp "$1 [y/N] " a </dev/tty 2>/dev/null || return 1
+  printf '\n\033[1m%s [y/N]\033[0m ' "$1"
+  read -r a 2>/dev/null </dev/tty || return 1
   [[ $a == [yY]* ]]
 }
 
