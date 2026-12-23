@@ -114,13 +114,28 @@ impl App {
         }
     }
     fn write_keybinds(&self, c: &Config) {
-        let p = config::config_home().join("openbox/rc.xml");
-        let r = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display())).and_then(|rc| {
-            let new = keybinds::inject(&rc, &c.keybinds)?;
-            if new == rc { Ok(()) } else { config::write_atomic(&p, &new).map_err(|e| e.to_string()) }
-        });
-        if let Err(e) = r {
+        if let Err(e) = write_keybinds(c) {
             self.error(e);
+        }
+    }
+    /// A hand edit that the watcher has not seen yet must survive a change made in Settings.
+    fn catch_up(&self, st: &mut State) {
+        let Ok(now) = std::fs::read_to_string(config::path()) else { return };
+        if now == st.saved {
+            return;
+        }
+        match Config::parse(&now) {
+            Ok(c) => {
+                st.saved = now;
+                let _ = self.adopt(st, c, false);
+            }
+            Err(_) => {
+                let copy = config::path().with_extension("toml.bak");
+                match std::fs::write(&copy, now) {
+                    Ok(()) => self.error(format!("config.toml has a mistake. It was replaced, your version is in {}", copy.display())),
+                    Err(e) => self.error(e.to_string()),
+                }
+            }
         }
     }
 
@@ -132,6 +147,7 @@ impl App {
         }
         let old = std::mem::replace(&mut st.cfg, next);
         let c = &st.cfg;
+        lock(&self.hub).topics.retain(|t| t.0 != "error");
         self.publish_config(c);
         let wall = old.wallpaper != c.wallpaper;
         if wall {
@@ -151,6 +167,7 @@ impl App {
     }
     fn change(&self, f: impl FnOnce(&mut Config) -> Result<(), String>) -> Result<(), String> {
         let mut st = lock(&self.state);
+        self.catch_up(&mut st);
         let mut next = st.cfg.clone();
         f(&mut next)?;
         if next == st.cfg { Ok(()) } else { self.adopt(&mut st, next, true) }
@@ -218,10 +235,24 @@ impl App {
         Ok(())
     }
 
+    /// Goes back to the saved layout, and never leaves every screen dark.
+    fn replugged(&self) {
+        let st = lock(&self.state);
+        let now = read_screens().unwrap_or_default();
+        if st.pending.is_none() && !st.cfg.screens.is_empty() {
+            let _ = screens::apply(&st.cfg.screens, &now); // refused when it would light nothing
+        }
+        let now = read_screens().unwrap_or_default();
+        if !now.is_empty() && !now.iter().any(|s| s.on) {
+            screens::light_all();
+        }
+    }
+
     fn run(self: &Arc<Self>, cmd: Cmd) -> Result<(), String> {
         let x = || text(X::new());
         match cmd {
             Cmd::Set { key, value } => self.change(|c| c.set(&key, value)),
+            Cmd::SetKeybind { keys, .. } if keybinds::taken(&std::fs::read_to_string(rc_path()).unwrap_or_default(), &keys) => Err("Already used in rc.xml".into()),
             Cmd::SetKeybind { action, keys } => self.change(|c| keybinds::set(&mut c.keybinds, &action, &keys)),
             Cmd::ResetKeybinds => self.change(|c| { c.keybinds = keybinds::defaults(); Ok(()) }),
             Cmd::RecordKeys => {
@@ -333,6 +364,16 @@ impl App {
     }
 }
 
+fn rc_path() -> PathBuf {
+    config::config_home().join("openbox/rc.xml")
+}
+pub fn write_keybinds(c: &Config) -> Result<(), String> {
+    let p = rc_path();
+    let rc = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let new = keybinds::inject(&rc, &c.keybinds)?;
+    if new == rc { Ok(()) } else { config::write_atomic(&p, &new).map_err(|e| e.to_string()) }
+}
+
 fn read_screens() -> Result<Vec<screens::Screen>, String> {
     text(screens::screen_conn().and_then(|(c, root)| screens::read(&c, root)))
 }
@@ -350,6 +391,10 @@ fn dimmer(app: Arc<App>, rx: Receiver<(String, u32)>) {
     }
 }
 
+fn names() -> Vec<String> {
+    read_screens().unwrap_or_default().into_iter().map(|s| s.name).collect()
+}
+
 fn watch_x(app: Arc<App>) {
     use x11rb::connection::Connection;
     use x11rb::protocol::Event;
@@ -357,6 +402,7 @@ fn watch_x(app: Arc<App>) {
         let x = X::new()?;
         x.watch()?;
         app.refresh_windows(&x);
+        let mut plugged = names();
         loop {
             let mut screens = false;
             let mut ev = Some(x.conn.wait_for_event()?);
@@ -367,6 +413,11 @@ fn watch_x(app: Arc<App>) {
             }
             app.refresh_windows(&x);
             if screens {
+                let now = names();
+                if now != plugged {
+                    plugged = now;
+                    app.replugged();
+                }
                 app.refresh_screens();
                 let c = lock(&app.state).cfg.clone();
                 app.publish_wallpaper(&c);
@@ -420,6 +471,8 @@ pub fn daemon() -> Result<(), String> {
         Ok(c) => (c, None),
         Err(e) => (Config::default(), Some(e)),
     };
+    // A file with a mistake is not "saved": the first change in Settings keeps a copy of it.
+    let saved = if problem.is_some() { String::new() } else { saved };
     let (dim, dim_rx) = channel();
     let app = Arc::new(App {
         hub: Mutex::default(),
@@ -431,16 +484,12 @@ pub fn daemon() -> Result<(), String> {
     app.send_lights(&[]);
     app.publish_theme(&cfg);
     if let Some(e) = problem {
-        app.send("error", json!({ "message": format!("{e}. Default settings are used.") }), true);
+        app.send("error", json!({ "message": format!("{e}. Default settings are used."), "startup": true }), true);
     }
 
     let a = app.clone();
     thread::spawn(move || {
-        if !cfg.screens.is_empty() {
-            if let Err(e) = read_screens().and_then(|now| screens::apply(&cfg.screens, &now)) {
-                a.error(e);
-            }
-        }
+        a.replugged();
         a.refresh_screens();
         a.publish_wallpaper(&cfg);
         a.write_keybinds(&cfg);
@@ -475,7 +524,7 @@ pub fn client(line: &str) -> Result<(), String> {
     let mut problem = Ok(());
     for l in BufReader::new(s).lines().map_while(Result::ok) {
         let v: Value = serde_json::from_str(&l).unwrap_or_default();
-        if v["type"] == "error" {
+        if v["type"] == "error" && v["startup"] != true {
             problem = Err(v["message"].as_str().unwrap_or("error").to_string());
         }
     }

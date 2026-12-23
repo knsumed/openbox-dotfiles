@@ -32,6 +32,9 @@ pub struct ScreenCfg {
     pub width: u32,
     pub height: u32,
     pub hz: f64,
+    /// As xrandr names it; empty keeps the current one.
+    #[serde(default)]
+    pub rotate: String,
 }
 
 impl Default for Config {

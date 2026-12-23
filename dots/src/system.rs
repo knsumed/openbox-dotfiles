@@ -196,11 +196,27 @@ pub fn lock() -> Result<(), String> {
     run_lock(&args, &["--color=0a0818"])
 }
 
+/// xss-lock delays sleep until every copy of this descriptor is closed.
+fn release_sleep() {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    if let Some(fd) = std::env::var("XSS_SLEEP_LOCK_FD").ok().and_then(|v| v.parse::<i32>().ok()).filter(|fd| *fd > 2) {
+        // SAFETY: xss-lock opened it for us and nothing else here uses it.
+        drop(unsafe { OwnedFd::from_raw_fd(fd) });
+    }
+}
+
 /// betterlockscreen only prepares the picture: it reports success even when nothing was locked.
 fn run_lock(pretty: &[String], plain: &[&str]) -> Result<(), String> {
     // Ends once unlocked. Never leave the session open because the pretty version failed.
-    if Command::new("i3lock-color").arg("--nofork").args(plain).args(pretty).status().is_ok_and(|s| s.success()) {
-        return Ok(());
+    if let Ok(mut lock) = Command::new("i3lock-color").arg("--nofork").args(plain).args(pretty).spawn() {
+        // Refused options end it at once. After that, sleep may go on as soon as the lock is up.
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        if matches!(lock.try_wait(), Ok(None)) {
+            release_sleep();
+        }
+        if lock.wait().is_ok_and(|s| s.success()) {
+            return Ok(());
+        }
     }
     let r = succeeds("i3lock-color", &[&["--nofork"], plain].concat());
     // The second try also fails when our own lock is already there. Processes that ended do not count.

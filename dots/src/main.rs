@@ -35,7 +35,8 @@ fn main() {
         }
         ["apply"] => config::Config::load(&config::path()).and_then(|c| {
             let c = config::Config { wallpaper: system::resolve(&c), ..c };
-            let e = render::apply(&c, &theme::colors(&c).0);
+            let mut e = render::apply(&c, &theme::colors(&c).0);
+            e.extend(server::write_keybinds(&c).err());
             if e.is_empty() { Ok(()) } else { Err(e.join("\n")) }
         }),
         _ => {

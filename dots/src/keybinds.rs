@@ -70,6 +70,12 @@ pub fn set(binds: &mut BTreeMap<String, String>, action: &str, keys: &str) -> Re
     Ok(())
 }
 
+/// Shortcuts written by hand in rc.xml, outside of the generated block.
+pub fn taken(rc: &str, keys: &str) -> bool {
+    let (a, b) = (rc.split(START).next().unwrap_or(""), rc.split_once(END).map_or("", |r| r.1));
+    [a, b].iter().flat_map(|s| s.split("<keybind key=\"").skip(1)).filter_map(|s| s.split('"').next()).any(|k| normal(k) == normal(keys))
+}
+
 /// Replaces the generated block of rc.xml and leaves the rest alone.
 pub fn inject(rc: &str, binds: &BTreeMap<String, String>) -> Result<String, String> {
     let (a, b) = match (rc.find(START), rc.find(END)) {
@@ -122,6 +128,8 @@ mod tests {
         assert!(out.contains("<mine/>") && out.contains("<also-mine/>") && !out.contains("old"));
         assert!(out.contains("<keybind key=\"W-a\"><action name=\"Close\"/>"));
         assert_eq!(inject(&out, &defaults()).unwrap(), out);
+        let rc = out.replace("<mine/>", "<keybind key=\"A-F4\"/>");
+        assert!(taken(&rc, "A-f4") && !taken(&rc, "W-a") && !taken("", "W-a"));
         assert!(inject("<keyboard/>", &defaults()).is_err());
     }
 }

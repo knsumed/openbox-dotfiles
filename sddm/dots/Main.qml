@@ -228,7 +228,7 @@ Rectangle {
         // ---- power
         Rectangle {
             id: button
-            visible: actions.height > 0
+            visible: sddm.canPowerOff || sddm.canReboot || sddm.canSuspend || sessionModel.count > 1
             x: 1800; y: 976; width: 62; height: 62; radius: 31
             color: config.card
             activeFocusOnTab: true

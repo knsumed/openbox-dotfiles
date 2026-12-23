@@ -2,7 +2,7 @@ use crate::config::ScreenCfg;
 use serde::Serialize;
 use std::process::Command;
 use x11rb::connection::Connection;
-use x11rb::protocol::randr::{self, ConnectionExt as _, ModeFlag, SetConfig};
+use x11rb::protocol::randr::{self, ConnectionExt as _, ModeFlag, Rotation, SetConfig};
 use x11rb::rust_connection::RustConnection;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -16,6 +16,8 @@ pub struct Screen {
     pub width: u32,
     pub height: u32,
     pub hz: f64,
+    pub rotate: String,
+    /// Sizes as seen on the desk: swapped when the screen stands on its side.
     pub modes: Vec<Mode>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -23,6 +25,13 @@ pub struct Mode {
     pub width: u32,
     pub height: u32,
     pub hz: Vec<f64>,
+}
+
+fn sideways(rotate: &str) -> bool {
+    matches!(rotate, "left" | "right")
+}
+fn turned(rotate: &str, w: u32, h: u32) -> (u32, u32) {
+    if sideways(rotate) { (h, w) } else { (w, h) }
 }
 
 fn rate(m: &randr::ModeInfo) -> f64 {
@@ -48,8 +57,16 @@ pub fn read(conn: &RustConnection, root: u32) -> Result<Vec<Screen>, Box<dyn std
             continue;
         }
         let mut s = Screen { name: String::from_utf8_lossy(&i.name).into(), connected: true, primary: o == primary, ..Screen::default() };
+        let crtc = if i.crtc != 0 { Some(conn.randr_get_crtc_info(i.crtc, res.config_timestamp)?.reply()?) } else { None };
+        s.rotate = match &crtc {
+            Some(c) if c.rotation.contains(Rotation::ROTATE90) => "left",
+            Some(c) if c.rotation.contains(Rotation::ROTATE180) => "inverted",
+            Some(c) if c.rotation.contains(Rotation::ROTATE270) => "right",
+            _ => "normal",
+        }
+        .into();
         for m in i.modes.iter().filter_map(|m| mode(*m)) {
-            let (w, h, hz) = (m.width as u32, m.height as u32, rate(m));
+            let ((w, h), hz) = (turned(&s.rotate, m.width as u32, m.height as u32), rate(m));
             match s.modes.iter_mut().find(|x| (x.width, x.height) == (w, h)) {
                 Some(x) if !x.hz.contains(&hz) => x.hz.push(hz),
                 Some(_) => {}
@@ -60,8 +77,7 @@ pub fn read(conn: &RustConnection, root: u32) -> Result<Vec<Screen>, Box<dyn std
             m.hz.sort_by(|a, b| b.total_cmp(a));
         }
         s.modes.sort_by_key(|m| std::cmp::Reverse((m.width * m.height, m.width)));
-        if i.crtc != 0 {
-            let c = conn.randr_get_crtc_info(i.crtc, res.config_timestamp)?.reply()?;
+        if let Some(c) = crtc {
             if c.status == SetConfig::SUCCESS && c.mode != 0 {
                 s.on = true;
                 (s.x, s.y, s.width, s.height) = (c.x as i32, c.y as i32, c.width as u32, c.height as u32);
@@ -74,7 +90,7 @@ pub fn read(conn: &RustConnection, root: u32) -> Result<Vec<Screen>, Box<dyn std
 }
 
 pub fn layout(now: &[Screen]) -> Vec<ScreenCfg> {
-    now.iter().map(|s| ScreenCfg { name: s.name.clone(), on: s.on, primary: s.primary, x: s.x, y: s.y, width: s.width, height: s.height, hz: s.hz }).collect()
+    now.iter().map(|s| ScreenCfg { name: s.name.clone(), on: s.on, primary: s.primary, x: s.x, y: s.y, width: s.width, height: s.height, hz: s.hz, rotate: s.rotate.clone() }).collect()
 }
 
 /// xrandr arguments for a layout, or why it is refused. Screens no longer plugged in are skipped.
@@ -95,9 +111,14 @@ pub fn arguments(want: &[ScreenCfg], now: &[Screen]) -> Result<Vec<String>, Stri
             args.push("--off".into());
             continue;
         }
-        let mode = s.modes.iter().find(|m| (m.width, m.height) == (w.width, w.height)).ok_or(format!("{} does not support {}x{}", w.name, w.width, w.height))?;
+        let rotate = if w.rotate.is_empty() { &s.rotate } else { &w.rotate };
+        let (mw, mh) = turned(rotate, w.width, w.height);
+        let mode = s.modes.iter().find(|m| turned(&s.rotate, m.width, m.height) == (mw, mh)).ok_or(format!("{} does not support {}x{}", w.name, w.width, w.height))?;
         let hz = mode.hz.iter().min_by(|a, b| (*a - w.hz).abs().total_cmp(&(*b - w.hz).abs())).ok_or("No refresh rate")?;
-        args.extend(["--mode".into(), format!("{}x{}", w.width, w.height), "--rate".into(), format!("{hz:.2}"), "--pos".into(), format!("{}x{}", w.x - x0, w.y - y0)]);
+        args.extend(["--mode".into(), format!("{mw}x{mh}"), "--rate".into(), format!("{hz:.2}"), "--pos".into(), format!("{}x{}", w.x - x0, w.y - y0)]);
+        if !rotate.is_empty() {
+            args.extend(["--rotate".into(), rotate.clone()]);
+        }
         if main == Some(w.name.as_str()) {
             args.push("--primary".into());
         }
@@ -112,6 +133,11 @@ pub fn apply(want: &[ScreenCfg], now: &[Screen]) -> Result<(), String> {
     }
     let out = Command::new("xrandr").args(&args).output().map_err(|e| format!("xrandr: {e}"))?;
     if out.status.success() { Ok(()) } else { Err(format!("Screens not changed: {}", String::from_utf8_lossy(&out.stderr).trim())) }
+}
+
+/// Lights every connected screen, for when the only lit one was unplugged.
+pub fn light_all() {
+    let _ = Command::new("xrandr").arg("--auto").status();
 }
 
 pub fn screen_conn() -> Result<(RustConnection, u32), Box<dyn std::error::Error>> {
@@ -132,7 +158,7 @@ mod tests {
         }
     }
     fn want(name: &str, on: bool, x: i32) -> ScreenCfg {
-        ScreenCfg { name: name.into(), on, primary: false, x, y: 0, width: 1920, height: 1080, hz: 60.0 }
+        ScreenCfg { name: name.into(), on, primary: false, x, y: 0, width: 1920, height: 1080, hz: 60.0, rotate: String::new() }
     }
 
     #[test]
@@ -164,6 +190,19 @@ mod tests {
     fn unknown_modes_are_refused() {
         let w = ScreenCfg { width: 999, ..want("A", true, 0) };
         assert!(arguments(&[w], &[screen("A", true)]).unwrap_err().contains("999"));
+    }
+
+    #[test]
+    fn rotated_screens_can_come_back() {
+        let mut a = screen("A", true);
+        (a.rotate, a.width, a.height) = ("left".into(), 1080, 1920);
+        a.modes = vec![Mode { width: 1080, height: 1920, hz: vec![60.0] }];
+        let before = layout(&[a.clone()]);
+        let expected = "--output A --mode 1920x1080 --rate 60.00 --pos 0x0 --rotate left --primary";
+        assert_eq!(arguments(&before, &[a]).unwrap().join(" "), expected);
+        // Once off, the screen reports no rotation any more.
+        let off = Screen { rotate: "normal".into(), on: false, modes: vec![Mode { width: 1920, height: 1080, hz: vec![60.0] }], ..screen("A", false) };
+        assert_eq!(arguments(&before, &[off]).unwrap().join(" "), expected);
     }
 
     #[test]

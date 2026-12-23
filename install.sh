@@ -128,18 +128,19 @@ uninstall() {
         fi ;;
     esac
   done <"$LIST"
-  mv "$LIST" "$BACKUP/files-$NOW.txt"
-  mv "$BACKUP/original" "$BACKUP/original-$NOW"
   rm -rf "$DATA/shell" "$DATA/prompt.sh"
   if [[ -f $DATA/previous-look ]]; then
     while read -r kind f; do gsettings set org.gnome.desktop.interface "$kind" "$f" || true; done <"$DATA/previous-look"
     rm "$DATA/previous-look"
   fi
 
-  if [[ -d $THEME || -e /etc/sddm.conf.d/dots.conf || -e /usr/local/share/dots-lock ]]; then
+  if [[ -d $THEME || -e /etc/sddm.conf.d/zz-dots.conf || -e /usr/local/share/dots-lock ]]; then
     say "Removing the login theme and the lock program (sudo)"
-    sudo rm -rf "$THEME" /etc/sddm.conf.d/dots.conf
-    if [[ -e /usr/local/share/dots-lock ]]; then sudo rm -f /usr/local/bin/i3lock-color /usr/local/bin/betterlockscreen /usr/local/share/dots-lock; fi
+    sudo rm -rf "$THEME" /etc/sddm.conf.d/zz-dots.conf
+    if [[ -e /usr/local/share/dots-lock ]]; then
+      while read -r f; do sudo rm -f "$f"; done </usr/local/share/dots-lock
+      sudo rm /usr/local/share/dots-lock
+    fi
   fi
   if [[ -f $DATA/previous-login ]]; then
     previous=$(<"$DATA/previous-login")
@@ -150,6 +151,9 @@ uninstall() {
     fi
     rm "$DATA/previous-login"
   fi
+  # Last, so that a run stopped by a wrong password can be repeated.
+  mv "$LIST" "$BACKUP/files-$NOW.txt"
+  mv "$BACKUP/original" "$BACKUP/original-$NOW"
   say "Your previous files are back."
   echo "Kept: packages, your wallpapers and settings, and every backup in $BACKUP"
 }
@@ -194,6 +198,19 @@ esac
 
 # The extras recommended by the login screen would bring all of KDE Plasma.
 packages() {
+  # rustup and PulseAudio exclude these packages, and pacman would stop there.
+  if [[ $DISTRO == arch ]]; then
+    local keep=() p
+    for p in "${PKGS[@]}"; do
+      if [[ $p == rust ]] && command -v cargo >/dev/null; then continue; fi
+      if [[ $p == pipewire-pulse ]] && pacman -Qq pulseaudio &>/dev/null; then
+        warn "PulseAudio is installed: the volume controls need pipewire-pulse in its place."
+        continue
+      fi
+      keep+=("$p")
+    done
+    PKGS=("${keep[@]}")
+  fi
   case $DISTRO in
     # Arch does not support installing without updating.
     arch) sudo pacman -Syu --needed --noconfirm "${PKGS[@]}" ;;
@@ -221,19 +238,23 @@ fetch() { # fetch <name> <address> <tag or commit>
 
 # Neither program is packaged by the three distributions.
 lock_program() {
+  # First, and even when the programs exist: without a rule no password would ever be accepted.
+  if [[ ! -e /etc/pam.d/i3lock ]]; then
+    if [[ $DISTRO == debian ]]; then echo '@include common-auth'; else echo 'auth include system-auth'; fi | sudo tee /etc/pam.d/i3lock >/dev/null
+  fi
   if command -v i3lock-color >/dev/null && command -v betterlockscreen >/dev/null; then return; fi
   say "Building the lock screen"
   fetch i3lock-color https://github.com/Raymo111/i3lock-color 2.13.c.5
   fetch betterlockscreen https://github.com/betterlockscreen/betterlockscreen v4.4.0
   (cd "$CACHE/src/i3lock-color" && rm -rf build && autoreconf -fi && mkdir build && cd build && ../configure --prefix=/usr/local --sysconfdir=/etc && make -j"$(nproc)") >"$CACHE/lock.log" 2>&1 ||
     die "The lock screen could not be built, see $CACHE/lock.log"
-  sudo install -Dm755 "$CACHE/src/i3lock-color/build/i3lock" /usr/local/bin/i3lock-color
-  sudo install -Dm755 "$CACHE/src/betterlockscreen/betterlockscreen" /usr/local/bin/betterlockscreen
-  # Without a rule that fits the distribution, no password would ever be accepted.
-  if [[ ! -e /etc/pam.d/i3lock ]]; then
-    if [[ $DISTRO == debian ]]; then echo '@include common-auth'; else echo 'auth include system-auth'; fi | sudo tee /etc/pam.d/i3lock >/dev/null
-  fi
-  sudo touch /usr/local/share/dots-lock
+  own() { # own <built file> <name>: lists what is ours, so uninstalling removes nothing else
+    if command -v "$2" >/dev/null; then return; fi
+    echo "/usr/local/bin/$2" | sudo tee -a /usr/local/share/dots-lock >/dev/null
+    sudo install -Dm755 "$1" "/usr/local/bin/$2"
+  }
+  own "$CACHE/src/i3lock-color/build/i3lock" i3lock-color
+  own "$CACHE/src/betterlockscreen/betterlockscreen" betterlockscreen
 }
 
 login_screen() {
@@ -246,7 +267,8 @@ login_screen() {
   # The login screen cannot read fonts in your home folder.
   sudo install -Dm644 "$REPO/fonts/Outfit.ttf" /usr/local/share/fonts/dots/Outfit.ttf
   sudo fc-cache -f /usr/local/share/fonts/dots
-  printf '[Theme]\nCurrent=dots\n' | sudo tee /etc/sddm.conf.d/dots.conf >/dev/null
+  # Named to come after the file KDE writes.
+  printf '[Theme]\nCurrent=dots\n' | sudo tee /etc/sddm.conf.d/zz-dots.conf >/dev/null
   current=$(readlink /etc/systemd/system/display-manager.service || true)
   if [[ $(basename "${current:-}") != sddm.service ]]; then
     if [[ -n $current ]]; then prev=$(basename "$current"); fi
@@ -276,6 +298,7 @@ fi
 
 if ((PACKAGES)); then say "Installing packages (sudo)"; packages; fi
 for c in openbox picom kitty feh cargo git; do command -v $c >/dev/null || die "$c is missing"; done
+cargo --version >/dev/null || die "Rust has no toolchain yet: rustup default stable"
 command -v qs >/dev/null || die "Quickshell is missing"
 version=$(qs --version | grep -oE '[0-9]+\.[0-9]+' | head -n1)
 [[ $(printf '0.3\n%s\n' "$version" | sort -V | head -n1) == 0.3 ]] || die "Quickshell $version is too old, 0.3 is needed."
@@ -315,7 +338,11 @@ if [[ -n $LOCK ]]; then install -m644 "$LOCK" "$DATA/lock.jpg"; fi
 
 # Written by the program at each theme change
 for f in "$HOME/.themes/Dots" "$CONFIG"/gtk-{3,4}.0/{dots.css,settings.ini} "$CONFIG/kitty/dots.conf" \
-  "$CONFIG"/{Vencord,vesktop}/themes/dots.css "$CONFIG/spicetify/Themes/Dots"; do track "$f"; done
+  "$CONFIG"/{Vencord,vesktop}/themes/dots.css "$CONFIG/spicetify/Themes/Dots"; do
+  track "$f"
+  # A link would let the program change the file it points to, which has no backup.
+  if [[ -L $f && -f $f ]]; then cp --remove-destination "$(realpath "$f")" "$f"; fi
+done
 line first "$CONFIG/gtk-3.0/gtk.css" "$GTK_LINE"
 line first "$CONFIG/gtk-4.0/gtk.css" "$GTK_LINE"
 for f in "$HOME/.bashrc" "$HOME/.zshrc"; do
