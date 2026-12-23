@@ -7,7 +7,10 @@ dots daemon &
 # Locks before sleep and when the screen saver starts.
 xset s 600
 xss-lock --transfer-sleep-lock -- dots lock &
-command -v /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 >/dev/null && /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
+# Asks for the password when a program needs administrator rights.
+for agent in /usr/lib/mate-polkit /usr/libexec; do
+  [ -x "$agent/polkit-mate-authentication-agent-1" ] && "$agent/polkit-mate-authentication-agent-1" &
+done
 dots shell &
 
 # Your own programs go in ~/.config/openbox/autostart.local

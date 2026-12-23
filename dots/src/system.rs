@@ -28,7 +28,7 @@ fn is_image(p: &Path) -> bool {
 pub fn wallpapers() -> Vec<String> {
     let mut v: Vec<PathBuf> = fs::read_dir(data_dir().join("wallpapers")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_image(p)).collect();
     // The user's own Jinx picture leads, as in the mockup.
-    v.sort_by_key(|p| (p.file_stem().is_none_or(|s| s != "jinx"), p.clone()));
+    v.sort_by_key(|p| (["jinx", "iris"].iter().position(|n| p.file_stem().is_some_and(|s| s == *n)).unwrap_or(9), p.clone()));
     v.into_iter().map(|p| p.to_string_lossy().into()).collect()
 }
 
@@ -191,7 +191,7 @@ pub fn lock() -> Result<(), String> {
     match Command::new("betterlockscreen").args(["-l", "--"]).args(&args).stdout(Stdio::null()).status() {
         Ok(s) if s.success() => Ok(()),
         // Never leave the session open because the pretty version failed.
-        _ => succeeds("i3lock", &["-n", "-c", "0a0818"]).map_err(|e| format!("The screen could not be locked: {e}")),
+        _ => succeeds("i3lock-color", &["-n", "-c", "0a0818"]).map_err(|e| format!("The screen could not be locked: {e}")),
     }
 }
 
