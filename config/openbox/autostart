@@ -1,0 +1,14 @@
+# Started by Openbox with the session.
+export PATH="$HOME/.local/bin:$PATH"
+
+dots daemon &
+# Without vsync-capable OpenGL (virtual machines), fall back to the plain renderer.
+(picom || picom --backend xrender --no-vsync) &
+# Locks before sleep and when the screen saver starts.
+xset s 600
+xss-lock --transfer-sleep-lock -- dots lock &
+command -v /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 >/dev/null && /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
+dots shell &
+
+# Your own programs go in ~/.config/openbox/autostart.local
+[ -r "$HOME/.config/openbox/autostart.local" ] && . "$HOME/.config/openbox/autostart.local"

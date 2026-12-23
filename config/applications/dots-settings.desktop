@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Screens, themes, sound, network and shortcuts
+Exec=dots ui settings
+Icon=preferences-system
+Categories=Settings;

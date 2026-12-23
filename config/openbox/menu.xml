@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="Desktop">
+    <item label="Terminal"><action name="Execute"><command>kitty</command></action></item>
+    <item label="Applications"><action name="Execute"><command>dots ui launcher</command></action></item>
+    <separator/>
+    <item label="Change wallpaper"><action name="Execute"><command>dots ui wallpapers</command></action></item>
+    <item label="Settings"><action name="Execute"><command>dots ui settings</command></action></item>
+    <separator/>
+    <item label="Lock"><action name="Execute"><command>dots lock</command></action></item>
+    <item label="Log out, restart..."><action name="Execute"><command>dots ui power</command></action></item>
+  </menu>
+</openbox_menu>

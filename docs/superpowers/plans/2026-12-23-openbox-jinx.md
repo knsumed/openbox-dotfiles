@@ -20,7 +20,7 @@ Daemon to shell; the first seven are sent on connect and again on every change:
 
 | type | fields |
 |---|---|
-| `config` | `palette, dark, wallpaper, bar_color ("" = theme), bar_position ("top"/"bottom"), dock, pins [desktop id], widgets {player,lyrics,clock: bool}, positions {name: [x,y]}, keybinds {action: "W-h"}` |
+| `config` | `palette, dark, wallpaper, bar_color ("" = theme, "accent" or #rrggbb), bar_position ("top"/"bottom"), dock, pins [desktop id], widgets {player,lyrics,clock: bool}, positions {name: [x,y]}, keybinds {action: "W-h"}` |
 | `theme` | `dark, colors {bg, surface, surface2, text, muted, primary, on_primary, secondary, on_secondary, accent, copper, bar, on_bar}` as `#rrggbb`, `palettes [{id, name, swatches [5]}]` |
 | `windows` | `windows [{id, class, title, desktop, active}]` |
 | `desktops` | `count, current` |
@@ -29,10 +29,11 @@ Daemon to shell; the first seven are sent on connect and again on every change:
 | `brightness` | `items [{id, name, value 0-100}]` |
 | `lyrics` | `key, synced, lines [{t seconds, text}]` (empty: none found) |
 | `screens_confirm` | `seconds` (15, or 0 when settled) |
+| `keys` | `keys` (answer to `record_keys`, empty if cancelled) |
 | `ui` | `action`: `launcher, wallpapers, settings, power, quick` |
 | `error` | `message` |
 
-Shell to daemon, field `cmd`: `set {key, value}` (dotted key), `reset_keybinds`, `set_keybind {action, keys}`, `focus_window {id}`, `close_window {id}`, `close_active`, `goto_desktop {index}`, `focus_shell`, `apply_screens {screens}`, `confirm_screens`, `revert_screens`, `add_wallpaper {path}`, `set_brightness {id, value}`, `lyrics {title, artist, album, duration, url}`, `ui {action}`, `lock`, `sleep`, `logout`, `reboot`, `poweroff`.
+Shell to daemon, field `cmd`: `set {key, value}` (dotted key), `reset_keybinds`, `record_keys`, `cancel_keys`, `set_keybind {action, keys}`, `focus_window {id}`, `close_window {id}`, `close_active`, `goto_desktop {index}`, `focus_shell`, `apply_screens {screens}`, `confirm_screens`, `revert_screens`, `add_wallpaper {path}`, `set_brightness {id, value}`, `lyrics {title, artist, album, duration, url}`, `ui {action}`, `lock`, `sleep`, `logout`, `reboot`, `poweroff`.
 
 CLI: `dots daemon`, `dots send '<json>'`, `dots ui <action>`, `dots lock`, `dots fetch`, `dots apply` (write theme files once).
 

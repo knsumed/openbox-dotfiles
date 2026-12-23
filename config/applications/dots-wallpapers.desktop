@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpapers
+Comment=Change the desktop picture
+Exec=dots ui wallpapers
+Icon=gnome-paint
+Categories=Settings;
